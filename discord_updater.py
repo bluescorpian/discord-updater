@@ -22,6 +22,7 @@ class Style:
     GREEN = "\033[32m"
     RED = "\033[31m"
     YELLOW = "\033[33m"
+    PURPLE = "\033[95m"  # Bright magenta/blueish-purple
     RESET = "\033[0m"
 
 
@@ -58,16 +59,16 @@ def log_fail(msg: str):
 
 
 def print_banner():
-    art = [
-        "  ____  _                                   _           _            ",
-        " |  _ \\| | ___  __ _  __ _  ___  _ __   ___| |__   __ _| |_ ___  _ __",
-        " | | | | |/ _ \\/ _` |/ _` |/ _ \\| '_ \\ / __| '_ \\ / _` | __/ _ \\\| '__|",
-        " | |_| | |  __/ (_| | (_| | (_) | | | | (__| | | | (_| | || (_) | |   ",
-        " |____/|_|\\___|\\__,_|\\__, |\\___/|_| |_|\\___|_| |_|\\__,_|\\__\\___/|_|   ",
-        "                     |___/                                                 ",
-        "                       Discord Updater                                     ",
-    ]
-    print("\n" + "\n".join(colorize(line, Style.CYAN) for line in art) + "\n")
+    try:
+        import pyfiglet  # type: ignore
+        banner = pyfiglet.figlet_format("Discord Updater", font="slant")
+        print(colorize(banner, Style.PURPLE))
+    except ImportError:
+        log_info("pyfiglet not found - using simple banner")
+        print(colorize("=== Discord Updater ===\n", Style.PURPLE))
+    except Exception as e:
+        log_fail(f"Error creating banner: {e}")
+        print(colorize("=== Discord Updater ===\n", Style.PURPLE))
 
 
 # ===============================
@@ -160,7 +161,7 @@ def download_with_progress(url: str, dest_path: str, label: str):
                     # Print in-place updating line
                     print(f"\r{colorize(line, Style.YELLOW)}", end="", flush=True)
         print()  # newline after progress
-        log_ok(f"Downloaded {label} → {dest_path}")
+        log_ok(f"Downloaded {label}")
     except urllib.error.URLError as e:
         print()
         log_fail(f"Failed to download {label}: {e}")
@@ -193,9 +194,8 @@ def run_cmd(cmd: list[str], *, sudo: bool = False, env: dict[str, str] | None = 
 
 def ensure_sudo() -> None:
     if os.geteuid() == 0:
-        log_info("Running as root; sudo not required.")
         return
-    log_action("Requesting sudo access (cached)")
+    log_action("Elevating permissions…")
     run_cmd(["sudo", "-v"], check=True)
 
     def keepalive(stop: threading.Event):
@@ -210,7 +210,6 @@ def ensure_sudo() -> None:
     global SUDO_THREAD
     SUDO_THREAD = threading.Thread(target=keepalive, args=(SUDO_STOP,), daemon=True)
     SUDO_THREAD.start()
-    log_ok("Sudo cached and keep-alive started")
 
 
 def mktemp_path(suffix: str = "") -> str:
@@ -236,7 +235,7 @@ def step_download_discord() -> str:
 def step_install_discord(deb_path: str):
     log_action("Installing Discord package")
     run_cmd(["dpkg", "-i", deb_path], sudo=True, check=False)
-    log_action("Fixing missing dependencies (apt-get -f install)")
+    log_action("Fixing missing dependencies…")
     run_cmd(["apt-get", "install", "-f", "-y"], sudo=True, check=True)
     log_ok("Discord installation step completed")
 
@@ -247,7 +246,7 @@ def step_download_vencord() -> str:
     # Make executable
     st = os.stat(cli_path)
     os.chmod(cli_path, st.st_mode | stat.S_IEXEC)
-    log_ok("Marked Vencord installer as executable")
+    # no user-facing log; internal detail
     return cli_path
 
 
@@ -260,38 +259,20 @@ def step_install_vencord(cli_path: str):
 
 
 def step_post_install_checks():
-    log_action("Post-install checks")
+    log_action("Verifying installation…")
     # Discord binary
     candidates = [
         "/usr/bin/discord",
         "/usr/share/discord/Discord",
     ]
     found_bin = next((p for p in candidates if os.path.exists(p)), None)
-    if found_bin:
-        log_ok(f"Discord binary found: {found_bin}")
-    else:
+    if not found_bin:
         log_fail("Discord binary not found in expected locations")
 
     # Desktop entry
     desktop = "/usr/share/applications/discord.desktop"
-    if os.path.exists(desktop):
-        log_ok(f"Desktop entry found: {desktop}")
-    else:
+    if not os.path.exists(desktop):
         log_fail("Desktop entry missing: /usr/share/applications/discord.desktop")
-
-    # Vencord footprint
-    vc_found = False
-    search_root = "/usr/share/discord/resources"
-    if os.path.isdir(search_root):
-        for root, dirs, files in os.walk(search_root):
-            names = dirs + files
-            if any("vencord" in n.lower() for n in names):
-                vc_found = True
-                break
-    if vc_found:
-        log_ok("Detected Vencord files under Discord resources")
-    else:
-        log_info("Could not confirm Vencord files; this can be normal depending on installer behavior.")
 
 
 def maybe_launch_discord():
@@ -343,4 +324,3 @@ if __name__ == "__main__":
     except Exception as e:
         log_fail(f"Unexpected error: {e}")
         sys.exit(1)
-

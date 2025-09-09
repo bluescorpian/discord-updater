@@ -1,8 +1,0 @@
-[2025-Sep-09 19:21:28.580 +02:00][66531:66531][info ] Logging initialized
-[2025-Sep-09 19:21:28.580 +02:00][66531:66531][info ] Initializing krisp SDK...
-[2025-Sep-09 19:21:28.580 +02:00][66531:66531][info ] DoKrispInitialize
-[2025-Sep-09 19:21:28.865 +02:00][66531:66531][info ] LoadDynamicKrisp
-[2025-Sep-09 19:21:28.865 +02:00][66531:66531][info ] Did not find KRISP_DYLIB_PATH, skipping dynamic loading
-[2025-Sep-09 19:21:28.865 +02:00][66531:66531][info ] Initializing Krisp SDK in PID 66531, addr 0x7a1da9b24ff0
-[2025-Sep-09 19:21:28.865 +02:00][66531:66531][info ] Initialized Krisp SDK successfully
-[2025-Sep-09 19:21:28.865 +02:00][66531:66531][info ] Krisp SDK initialized
