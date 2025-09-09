@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import atexit
 import os
+import re
 import shutil
 import signal
 import stat
@@ -146,6 +147,15 @@ def download_with_progress(url: str, dest_path: str, label: str):
     log_action(f"Downloading {label}")
     try:
         with urllib.request.urlopen(req) as resp:
+            # Check for Discord version in redirect location
+            version_info = ""
+            if "discord.com" in url:
+                location = resp.url or resp.getheader("Location")
+                if location:
+                    match = re.search(r'discord-(\d+\.\d+\.\d+)\.deb', location)
+                    if match:
+                        version_info = f" (v{match.group(1)})"
+            
             total = resp.getheader("Content-Length")
             total = int(total) if total is not None else None
             received = 0
@@ -157,11 +167,11 @@ def download_with_progress(url: str, dest_path: str, label: str):
                         break
                     f.write(data)
                     received += len(data)
-                    line = progress_line(f"{Icons.DOTS} {label}", received, total)
+                    line = progress_line(f"{Icons.DOTS} {label}{version_info}", received, total)
                     # Print in-place updating line
                     print(f"\r{colorize(line, Style.YELLOW)}", end="", flush=True)
         print()  # newline after progress
-        log_ok(f"Downloaded {label}")
+        log_ok(f"Downloaded {label}{version_info}")
     except urllib.error.URLError as e:
         print()
         log_fail(f"Failed to download {label}: {e}")
@@ -177,16 +187,21 @@ def print_captured_block(kind: str, content: str):
     print(colorize(tail, Style.YELLOW))
 
 
-def run_cmd(cmd: list[str], *, sudo: bool = False, env: dict[str, str] | None = None, cwd: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
+def run_cmd(cmd: list[str], *, sudo: bool = False, env: dict[str, str] | None = None, cwd: str | None = None, check: bool = True, capture_output: bool = True) -> subprocess.CompletedProcess:
     full_cmd = cmd[:]
     if sudo and os.geteuid() != 0:
         full_cmd = ["sudo"] + full_cmd
-    proc = subprocess.run(full_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd)
+    
+    if capture_output:
+        proc = subprocess.run(full_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd)
+    else:
+        proc = subprocess.run(full_cmd, text=True, env=env, cwd=cwd)
+    
     if check and proc.returncode != 0:
         log_fail(f"Command failed: {' '.join(full_cmd)} (exit {proc.returncode})")
-        if proc.stdout.strip():
+        if capture_output and proc.stdout and proc.stdout.strip():
             print_captured_block("stdout", proc.stdout)
-        if proc.stderr.strip():
+        if capture_output and proc.stderr and proc.stderr.strip():
             print_captured_block("stderr", proc.stderr)
         raise subprocess.CalledProcessError(proc.returncode, full_cmd)
     return proc
@@ -252,10 +267,37 @@ def step_download_vencord() -> str:
 
 def step_install_vencord(cli_path: str):
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
-    env_cmd = ["env", f"XDG_CONFIG_HOME={xdg}", cli_path, "--install", "--location=/usr/share/discord"]
+    env_cmd = ["env", f"XDG_CONFIG_HOME={xdg}", cli_path, "--install", "--debug", "--location=/usr/share/discord"]
     log_action("Running Vencord installer")
-    run_cmd(env_cmd, sudo=True, check=True)
-    log_ok("Vencord installed")
+    
+    result = run_cmd(env_cmd, sudo=True, check=True)
+    
+    # Extract hash information from debug output
+    output = result.stdout + result.stderr
+    existing_hash = None
+    latest_hash = None
+    
+    for line in output.split('\n'):
+        if "Existing hash is" in line:
+            match = re.search(r'Existing hash is (\w+)', line)
+            if match:
+                existing_hash = match.group(1)
+        elif "Latest hash is" in line:
+            match = re.search(r'Latest hash is (\w+)', line)
+            if match:
+                latest_hash = match.group(1)
+    
+    # Display hash information in success message
+    hash_info = ""
+    if existing_hash and latest_hash:
+        if existing_hash == latest_hash:
+            hash_info = f" (hash {latest_hash} - up to date)"
+        else:
+            hash_info = f" (updated from {existing_hash} to {latest_hash})"
+    elif latest_hash:
+        hash_info = f" (hash {latest_hash})"
+    
+    log_ok(f"Vencord installed{hash_info}")
 
 
 def step_post_install_checks():
